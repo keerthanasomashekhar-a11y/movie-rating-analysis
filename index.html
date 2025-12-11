@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Movie Dashboard</title>
+    <link rel="stylesheet" href="styles.css">
+    <!-- Chart.js for graphs -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<h1>🎬 Movie Dashboard</h1>
+
+<!-- Navigation Menu -->
+<div class="menu">
+    <button onclick="showSection('searchSection')">🔍 Search Movie</button>
+    <button onclick="showSection('listSection')">📃 Movie List</button>
+    <button onclick="showSection('topSection')">⭐ Top Rated</button>
+</div>
+
+<!-- Search Movie Section -->
+<div id="searchSection" class="section">
+    <h2>🔍 Search Movie</h2>
+    <input type="text" id="searchBox" placeholder="Search movie name...">
+    <button onclick="searchMovie()">Search</button>
+    <table id="search-table">
+        <tr>
+            <th>Movie ID</th>
+            <th>Movie Title</th>
+            <th>Average Rating</th>
+            <th>Number of Ratings</th>
+        </tr>
+    </table>
+</div>
+
+<!-- Movie List Section -->
+<div id="listSection" class="section">
+    <h2>📋 All Movies</h2>
+    <button onclick="addNewMovie()">➕ Add New Movie</button>
+    <table id="list-table">
+        <tr>
+            <th>Movie ID</th>
+            <th>Movie Title</th>
+            <th>Average Rating</th>
+            <th>Number of Ratings</th>
+            <th>Actions</th>
+        </tr>
+    </table>
+</div>
+
+<!-- Top Rated Movies Section -->
+<div id="topSection" class="section">
+    <h2>🏆 Top 10 Highest Rated Movies</h2>
+    <div style="display: flex; flex-wrap: wrap; gap: 20px;">
+        <!-- Table on the left -->
+        <div style="flex: 1; min-width: 300px;">
+            <table id="top-table">
+                <tr>
+                    <th>Movie ID</th>
+                    <th>Movie Title</th>
+                    <th>Average Rating</th>
+                    <th>Number of Ratings</th>
+                </tr>
+            </table>
+        </div>
+        <!-- Graph on the right -->
+        <div style="flex: 1; min-width: 300px;">
+            <div style="width: 100%; height: 400px;">
+                <canvas id="topMoviesChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let dataList = [];
+let topMoviesChart = null;
+
+// Fetch data once
+fetch("http://127.0.0.1:5000/movies")
+.then(res => res.json())
+.then(data => {
+    dataList = data;
+    loadMovieList();
+    loadTopRated();
+}).catch(err => {
+    console.error('Error fetching data:', err);
+    // Fallback to ratings endpoint if movies endpoint fails
+    fetch("http://127.0.0.1:5000/ratings")
+    .then(res => res.json())
+    .then(data => {
+        dataList = data;
+        loadMovieList();
+        loadTopRated();
+    });
+});
+
+// Show selected section
+function showSection(id) {
+    document.querySelectorAll('.section').forEach(sec => sec.style.display = "none");
+    document.getElementById(id).style.display = "block";
+    
+    // Load chart when top rated section is shown
+    if (id === 'topSection') {
+        setTimeout(loadTopMoviesChart, 100);
+    }
+}
+
+// Load chart for top movies
+function loadTopMoviesChart() {
+    // Destroy existing chart if it exists
+    if (topMoviesChart) topMoviesChart.destroy();
+    
+    // Prepare data for top movies chart
+    const topMovies = [...dataList]
+        .sort((a, b) => b.avg_rating - a.avg_rating)
+        .slice(0, 10);
+    const topMoviesLabels = topMovies.map(movie => movie.movie_title);
+    const topMoviesData = topMovies.map(movie => movie.avg_rating);
+    
+    // Create top movies chart
+    const ctx = document.getElementById('topMoviesChart').getContext('2d');
+    topMoviesChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: topMoviesLabels,
+            datasets: [{
+                label: 'Average Rating',
+                data: topMoviesData,
+                backgroundColor: 'rgba(255, 99, 132, 0.6)',
+                borderColor: 'rgba(255, 99, 132, 1)',
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            indexAxis: 'y',
+            plugins: {
+                title: {
+                    display: true,
+                    text: 'Top 10 Highest Rated Movies'
+                },
+                legend: {
+                    display: false
+                }
+            },
+            scales: {
+                x: {
+                    beginAtZero: true,
+                    max: 5,
+                    title: {
+                        display: true,
+                        text: 'Average Rating'
+                    }
+                },
+                y: {
+                    title: {
+                        display: true,
+                        text: 'Movie Title'
+                    }
+                }
+            }
+        }
+    });
+}
+
+// ----------------- Movie List Functions -----------------
+function loadMovieList() {
+    const table = document.getElementById("list-table");
+    table.innerHTML = `<tr>
+        <th>Movie ID</th>
+        <th>Movie Title</th>
+        <th>Average Rating</th>
+        <th>Number of Ratings</th>
+        <th>Actions</th>
+    </tr>`;
+
+    dataList.forEach(m => {
+        const row = table.insertRow();
+        row.insertCell(0).innerText = m.movie_id;
+        row.insertCell(1).innerText = m.movie_title;
+        row.insertCell(2).innerText = m.avg_rating;
+        row.insertCell(3).innerText = m.num_ratings;
+        row.insertCell(4).innerHTML = `
+            <button class="action-btn" onclick="editRow(this)">Edit</button>
+            <button class="action-btn" onclick="deleteRow(this)">Delete</button>
+        `;
+    });
+}
+
+function addNewMovie() {
+    // Prevent multiple new rows
+    if(document.querySelector('#list-table tr.new-row')) return;
+
+    const table = document.getElementById("list-table");
+    const row = table.insertRow(1);
+    row.classList.add('new-row');
+    row.insertCell(0).innerText = dataList.length > 0 ? Math.max(...dataList.map(m => m.movie_id)) + 1 : 1000;
+    row.insertCell(1).innerHTML = `<input type="text" placeholder="Movie Title">`;
+    row.insertCell(2).innerHTML = `<input type="number" step="0.01" placeholder="Average Rating">`;
+    row.insertCell(3).innerHTML = `<input type="number" placeholder="Number of Ratings">`;
+    row.insertCell(4).innerHTML = `
+        <button class="action-btn" onclick="saveNewMovie(this)">Save</button>
+        <button class="action-btn" onclick="cancelNewMovie(this)">Cancel</button>
+    `;
+}
+
+function saveNewMovie(btn) {
+    const row = btn.parentElement.parentElement;
+    const title = row.cells[1].children[0].value.trim();
+    const rating = parseFloat(row.cells[2].children[0].value);
+    const numRatings = parseInt(row.cells[3].children[0].value);
+
+    if(!title || isNaN(rating) || isNaN(numRatings)) {
+        alert("Please enter valid title, average rating, and number of ratings!");
+        return;
+    }
+
+    const movie = {
+        movie_id: parseInt(row.cells[0].innerText),
+        movie_title: title,
+        avg_rating: rating,
+        num_ratings: numRatings
+    };
+    dataList.push(movie);
+
+    row.cells[1].innerText = title;
+    row.cells[2].innerText = rating;
+    row.cells[3].innerText = numRatings;
+    row.cells[4].innerHTML = `
+        <button class="action-btn" onclick="editRow(this)">Edit</button>
+        <button class="action-btn" onclick="deleteRow(this)">Delete</button>
+    `;
+    row.classList.remove('new-row');
+
+    loadTopRated(); // update top rated
+}
+
+function cancelNewMovie(btn) {
+    const row = btn.parentElement.parentElement;
+    row.remove();
+}
+
+function editRow(btn) {
+    const row = btn.parentElement.parentElement;
+    const titleCell = row.cells[1];
+    const ratingCell = row.cells[2];
+    const numRatingsCell = row.cells[3];
+    const actionsCell = row.cells[4];
+
+    const title = titleCell.innerText;
+    const rating = ratingCell.innerText;
+    const numRatings = numRatingsCell.innerText;
+
+    titleCell.innerHTML = `<input type="text" value="${title}">`;
+    ratingCell.innerHTML = `<input type="number" step="0.01" value="${rating}">`;
+    numRatingsCell.innerHTML = `<input type="number" value="${numRatings}">`;
+    actionsCell.innerHTML = `
+        <button class="action-btn" onclick="saveRow(this)">Save</button>
+        <button class="action-btn" onclick="cancelRow(this,'${title}','${rating}','${numRatings}')">Cancel</button>
+    `;
+}
+
+function saveRow(btn) {
+    const row = btn.parentElement.parentElement;
+    const title = row.cells[1].children[0].value.trim();
+    const rating = parseFloat(row.cells[2].children[0].value);
+    const numRatings = parseInt(row.cells[3].children[0].value);
+
+    if(!title || isNaN(rating) || isNaN(numRatings)) {
+        alert("Please enter valid title, average rating, and number of ratings!");
+        return;
+    }
+
+    row.cells[1].innerText = title;
+    row.cells[2].innerText = rating;
+    row.cells[3].innerText = numRatings;
+    row.cells[4].innerHTML = `
+        <button class="action-btn" onclick="editRow(this)">Edit</button>
+        <button class="action-btn" onclick="deleteRow(this)">Delete</button>
+    `;
+
+    const movieId = parseInt(row.cells[0].innerText);
+    const movie = dataList.find(m => m.movie_id == movieId);
+    if(movie) {
+        movie.movie_title = title;
+        movie.avg_rating = rating;
+        movie.num_ratings = numRatings;
+    }
+
+    loadTopRated();
+}
+
+function cancelRow(btn, originalTitle, originalRating, originalNumRatings) {
+    const row = btn.parentElement.parentElement;
+    row.cells[1].innerText = originalTitle;
+    row.cells[2].innerText = originalRating;
+    row.cells[3].innerText = originalNumRatings;
+    row.cells[4].innerHTML = `
+        <button class="action-btn" onclick="editRow(this)">Edit</button>
+        <button class="action-btn" onclick="deleteRow(this)">Delete</button>
+    `;
+}
+
+function deleteRow(btn) {
+    if(!confirm("Are you sure you want to delete this movie?")) return;
+    const row = btn.parentElement.parentElement;
+    const movieId = parseInt(row.cells[0].innerText);
+    dataList = dataList.filter(m => m.movie_id != movieId);
+    row.remove();
+    loadTopRated();
+}
+
+// ----------------- Top Rated Functions -----------------
+function loadTopRated() {
+    const table = document.getElementById("top-table");
+    table.innerHTML = `<tr>
+        <th>Movie ID</th>
+        <th>Movie Title</th>
+        <th>Average Rating</th>
+        <th>Number of Ratings</th>
+    </tr>`;
+    
+    const topMovies = [...dataList]
+        .sort((a, b) => b.avg_rating - a.avg_rating)
+        .slice(0, 10);
+        
+    topMovies.forEach(m => {
+        const row = table.insertRow();
+        row.insertCell(0).innerText = m.movie_id;
+        row.insertCell(1).innerText = m.movie_title;
+        row.insertCell(2).innerText = m.avg_rating;
+        row.insertCell(3).innerText = m.num_ratings;
+    });
+    
+    // Update chart if it exists
+    if (topMoviesChart) {
+        loadTopMoviesChart();
+    }
+}
+
+// ----------------- Search Functions -----------------
+function searchMovie() {
+    const keyword = document.getElementById("searchBox").value.trim();
+    if (!keyword) {
+        alert("Please enter a search term!");
+        return;
+    }
+    
+    // Use the search API endpoint
+    fetch(`http://127.0.0.1:5000/search/${encodeURIComponent(keyword)}`)
+    .then(res => res.json())
+    .then(data => {
+        const table = document.getElementById("search-table");
+        table.innerHTML = `<tr>
+            <th>Movie ID</th>
+            <th>Movie Title</th>
+            <th>Average Rating</th>
+            <th>Number of Ratings</th>
+        </tr>`;
+        if(data.length === 0) {
+            alert("No movie found!");
+            return;
+        }
+        data.forEach(m => {
+            const row = table.insertRow();
+            row.insertCell(0).innerText = m.movie_id;
+            row.insertCell(1).innerText = m.movie_title;
+            row.insertCell(2).innerText = m.avg_rating;
+            row.insertCell(3).innerText = m.num_ratings;
+        });
+    }).catch(err => {
+        console.error('Search error:', err);
+        alert("Error searching for movies. Make sure the backend server is running.");
+    });
+}
+</script>
+
+</body>
+</html>
